@@ -1,33 +1,55 @@
-name: Build LLM Hub Without Fork
+# Сборку я не запускал: пути и версии взяты из файлов репозитория.
+name: Build LLM-Hub debug APK
 
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 240
+
     steps:
-      - name: Clone LLM Hub repo
-        run: git clone --recursive https://github.com src
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af
+          df -h
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - name: Clone LLM-Hub
+        env:
+          GIT_LFS_SKIP_SMUDGE: "1"
+        run: git clone --depth 1 https://github.com/timmyy123/LLM-Hub.git LLM-Hub
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
         with:
-          java-version: '17'
-          distribution: 'temurin'
+          distribution: temurin
+          java-version: "21"
 
-      - name: Enable full features in local.properties
-        run: echo "DEBUG_PREMIUM=true" >> src/android/local.properties
+      - name: Install Android NDK and CMake
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "ndk;29.0.13113456" "cmake;3.31.6"
 
-      - name: Grant execute permission
-        run: chmod +x src/android/gradlew
+      - name: Create local.properties
+        working-directory: LLM-Hub/android
+        run: |
+          printf 'sdk.dir=%s\nDEBUG_PREMIUM=true\n' "$ANDROID_HOME" > local.properties
 
-      - name: Build Debug APK
-        working-directory: src/android
-        run: ./gradlew assembleDebug
+      - name: Build debug APK
+        working-directory: LLM-Hub/android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: LLM-Hub-APK
-          path: src/android/app/build/outputs/apk/debug/app-debug.apk
+          name: llm-hub-debug-apk
+          path: LLM-Hub/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
